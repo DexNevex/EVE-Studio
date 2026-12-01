@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+dist/
+.claude/
+# Local-only: captured lab data, PNET's own icons and code, private helpers
+dev/fixtures/
+dev/icons/
+dev/vendor/
+dev/mock_server.py
+watch4/
+private/

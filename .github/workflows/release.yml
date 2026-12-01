@@ -1,0 +1,30 @@
+# On a version tag (v2.0, v2.1, ...) build the .deb and a tarball and attach
+# them to a GitHub release.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check scripts
+        run: bash -n install.sh && bash -n packaging/build-deb.sh
+      - name: Build .deb
+        run: packaging/build-deb.sh
+      - name: Build tarball
+        run: |
+          VER=$(sed -n "s/.*STUDIO_VERSION = '\([^']*\)'.*/\1/p" js/settings.js)
+          mkdir -p "stage/pnet-studio-$VER"
+          cp -r index.html css js img api deploy install.sh README.md LICENSE "stage/pnet-studio-$VER/"
+          tar -C stage -czf "dist/pnet-studio-$VER.tar.gz" "pnet-studio-$VER"
+      - uses: actions/upload-artifact@v4
+        with: { name: packages, path: dist/* }
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "PNET Studio $GITHUB_REF_NAME" --generate-notes
