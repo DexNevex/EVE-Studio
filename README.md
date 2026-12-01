@@ -14,18 +14,18 @@ A modern web UI for network labs on **EVE-NG**, **PNET v8** and **PNETLab 4.x**.
 On the server, as root:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DexNevex/pnet-studio/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/DexNevex/EVE-Studio/main/install.sh | sudo bash
 ```
 
 Then open `http://<server>/studio/` (or `https://`).
 
 Other ways:
 
-- **Debian package** (from [Releases](https://github.com/DexNevex/pnet-studio/releases)):
+- **Debian package** (from [Releases](https://github.com/DexNevex/EVE-Studio/releases)):
   ```bash
   sudo apt install ./pnet-studio_2.0_all.deb
   ```
-- **From a clone:** `git clone https://github.com/DexNevex/pnet-studio && sudo ./pnet-studio/install.sh`
+- **From a clone:** `git clone https://github.com/DexNevex/EVE-Studio && sudo ./EVE-Studio/install.sh`
 
 The installer works out whether it's on EVE-NG, PNET v8 or PNETLab 4.x; pass `--flavor eve|8|4` to override. It copies the app to `/opt/pnet-studio` and adds one Apache config (`/etc/apache2/conf-available/pnet-studio.conf`). Upgrading EVE-NG or PNET doesn't touch either. Run it again to update.
 

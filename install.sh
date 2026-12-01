@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PNET Studio installer. Run it on the lab server as root:
 #
-#   curl -fsSL https://raw.githubusercontent.com/DexNevex/pnet-studio/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/DexNevex/EVE-Studio/main/install.sh | sudo bash
 #   sudo ./install.sh                 # from a clone or an unpacked release
 #
 # Works on EVE-NG (Community or Pro), PNET v8 and PNETLab 4.x; it detects which.
@@ -19,7 +19,7 @@
 #   with its password in /etc/pnet-studio/db.ini (root:www-data, 0640)
 set -euo pipefail
 
-REPO="DexNevex/pnet-studio"
+REPO="DexNevex/EVE-Studio"
 DEST=/opt/pnet-studio
 CONF=/etc/apache2/conf-available/pnet-studio.conf
 FLAVOR="" REF=main DB=1 UNINSTALL=0 SRC=""

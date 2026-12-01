@@ -20,7 +20,7 @@ Maintainer: DexNevex <https://github.com/DexNevex>
 Depends: apache2, bash
 Section: web
 Priority: optional
-Homepage: https://github.com/DexNevex/pnet-studio
+Homepage: https://github.com/DexNevex/EVE-Studio
 Description: Modern web UI for EVE-NG and PNETLab labs
  PNET Studio is a topology workbench, lab browser and tabbed console dock
  served at /studio/ next to the standard interface, using the same login.
