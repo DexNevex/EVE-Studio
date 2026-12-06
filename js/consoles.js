@@ -61,6 +61,26 @@ function loadXterm() {
   return xtermReady;
 }
 
+// Console font: Settings > Consoles. Monaco first (macOS, and what iTerm2
+// uses by default), then other monospace fonts for Windows and Linux.
+const FONT_FALLBACK = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace';
+export function termFont() {
+  let name = 'Monaco', size = 14;
+  try {
+    name = localStorage.getItem('studio-term-font') || name;
+    size = Number(localStorage.getItem('studio-term-size')) || size;
+  } catch { /* storage off */ }
+  return { name, size: Math.min(28, Math.max(9, size)) };
+}
+export function setTermFont(name, size) {
+  try {
+    if (name !== undefined) localStorage.setItem('studio-term-font', name);
+    if (size !== undefined) localStorage.setItem('studio-term-size', String(size));
+  } catch { /* storage off */ }
+  window.dispatchEvent(new CustomEvent('studio:termfont'));
+}
+const fontStack = (name) => (name ? `"${name.replace(/["\\]/g, '')}", ${FONT_FALLBACK}` : FONT_FALLBACK);
+
 export class ConsoleDock {
   constructor(container, { onToggle } = {}) {
     this.tabs = new Map(); // nodeId -> tab
@@ -68,6 +88,17 @@ export class ConsoleDock {
     this.onToggle = onToggle;
     this.collapsed = true;
     this.height = Number(localStorage.getItem('studio-dock-h')) || 300;
+    // Font changed in Settings: apply to open text consoles.
+    this._onFont = () => {
+      const f = termFont();
+      for (const t of this.tabs.values()) {
+        if (!t.term) continue;
+        t.term.options.fontFamily = fontStack(f.name);
+        t.term.options.fontSize = f.size;
+      }
+      this._fitActive();
+    };
+    window.addEventListener('studio:termfont', this._onFont);
 
     this.tabBar = h('div', { class: 'dock-tabs', role: 'tablist' });
     this.body = h('div', { class: 'dock-body' });
@@ -141,8 +172,8 @@ export class ConsoleDock {
     this.body.append(pane);
 
     const term = new window.Terminal({
-      cursorBlink: true, fontSize: 13, scrollback: 5000, convertEol: false, allowProposedApi: true, // decorations (highlighting)
-      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+      cursorBlink: true, fontSize: termFont().size, scrollback: 5000, convertEol: false, allowProposedApi: true, // decorations (highlighting)
+      fontFamily: fontStack(termFont().name),
       theme: { background: '#0b1220', foreground: '#d7e1f2', cursor: '#5eead4', selectionBackground: '#2b3e63' },
     });
     const fit = window.FitAddon ? new window.FitAddon.FitAddon() : null;
@@ -540,5 +571,6 @@ export class ConsoleDock {
   destroy() {
     this.closeAll();
     window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('studio:termfont', this._onFont);
   }
 }

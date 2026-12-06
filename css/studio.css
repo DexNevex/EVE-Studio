@@ -746,3 +746,11 @@ img.dev-art { display: block; flex: none; border-radius: 9px; background: none; 
   border: 1px solid color-mix(in srgb, var(--warn, #d97706) 40%, transparent); cursor: pointer; }
 .lock-badge[hidden] { display: none; }
 .multi-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+
+/* Settings: console font */
+.font-pick { display: grid; gap: 8px; justify-items: end; }
+.font-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.font-row select, .font-row input { height: 32px; border-radius: 8px; border: 1px solid var(--line, #d0d7e2); background: var(--panel, #fff); color: inherit; padding: 0 8px; font: inherit; }
+.font-row .font-size { width: 64px; }
+.font-row .font-custom { width: 150px; }
+.font-sample { background: #0b1220; color: #d7e1f2; border-radius: 8px; padding: 8px 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

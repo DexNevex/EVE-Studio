@@ -1,5 +1,6 @@
 // Settings: default landing page, appearance, packet flow reset, about.
 import { api, consoleMode, setConsoleMode } from './api.js';
+import { termFont, setTermFont } from './consoles.js';
 import { highlightOn, setHighlightOn, customRules, setCustomRules, rulesFromJson } from './highlight.js';
 import { h, toast } from './ui.js';
 import { setCrumbs, setTopActions, getThemeChoice, setThemeChoice } from './app.js';
@@ -63,6 +64,22 @@ export async function renderSettings(root) {
     ...[['text', 'Text (highlighting)'], ['guac', 'Guacamole']].map(([v, l]) => h('button', {
       class: consoleMode() === v ? 'on' : '', role: 'radio', 'aria-checked': String(consoleMode() === v),
       onclick: (e) => { setConsoleMode(v); e.currentTarget.parentElement.replaceWith(modeSeg()); toast('Applies to consoles you open from now on', 'info'); } }, l)));
+  // Console font: a preset list plus "Other" for any installed font.
+  const FONTS = ['Monaco', 'Menlo', 'SF Mono', 'JetBrains Mono', 'Fira Code', 'Cascadia Mono', 'Consolas', 'Courier New'];
+  const tf = termFont();
+  const sample = h('div', { class: 'font-sample' }, 'Router#show ip int br  10.0.12.1  up');
+  const paintSample = () => { const f = termFont(); sample.style.fontFamily = `"${f.name}", monospace`; sample.style.fontSize = f.size + 'px'; };
+  const custom = h('input', { class: 'font-custom', type: 'text', placeholder: 'Font name', value: FONTS.includes(tf.name) ? '' : tf.name, hidden: FONTS.includes(tf.name) || undefined,
+    onchange: (e) => { if (e.target.value.trim()) { setTermFont(e.target.value.trim()); paintSample(); } } });
+  const fontSel = h('select', { 'aria-label': 'Console font', onchange: (e) => {
+    const other = e.target.value === '';
+    custom.hidden = !other;
+    if (other) custom.focus(); else { setTermFont(e.target.value); paintSample(); }
+  } }, ...FONTS.map((f) => h('option', { value: f, selected: f === tf.name || undefined }, f)),
+  h('option', { value: '', selected: !FONTS.includes(tf.name) || undefined }, 'Other…'));
+  const sizeIn = h('input', { type: 'number', min: 9, max: 28, value: tf.size, 'aria-label': 'Font size', class: 'font-size',
+    onchange: (e) => { setTermFont(undefined, Number(e.target.value) || 14); paintSample(); } });
+  paintSample();
   const modeRow = h('div', { hidden: true });
   if (GUAC) {
     api.bridgeAvailable().then((up) => {
@@ -91,6 +108,8 @@ export async function renderSettings(root) {
       row('Node icons', 'Symbols are colored network-diagram tiles (Affinity set, public domain). Line icons are Studio\'s own outline style.', iconSeg())),
     h('section', { class: 'page-card set-card' },
       h('h2', {}, icon('terminal', { size: 16 }), 'Consoles'),
+      row('Font', 'Used by text consoles. Pick the one your terminal uses (iTerm2: Settings > Profiles > Text). The font has to be installed on this computer.',
+        h('div', { class: 'font-pick' }, h('div', { class: 'font-row' }, fontSel, custom, sizeIn, h('span', { class: 'muted small' }, 'px')), sample)),
       row('Highlight output', 'Colors IP and MAC addresses, interfaces, up/down states, syslog severities, errors and prompts, like iTerm2 highlight triggers.',
         toggle(highlightOn(), (on) => { setHighlightOn(on); toast(on ? 'Highlighting on' : 'Highlighting off', 'success'); })),
       row('Highlight rules', 'Import the "Highlight Text" triggers from an iTerm2 profile (Settings > Profiles > Other Actions > Save Profile as JSON).', h('div', {}, rulesRow, fileIn)),
