@@ -1,6 +1,7 @@
 // Default console highlight rules: imported from an iTerm2 "Highlight Text"
 // trigger profile for network engineering (IOS, NX-OS, Junos, ISE, syslog).
 // Each rule: JavaScript regex source, flags, foreground and background colors.
+// Where rules overlap, the later one wins, as in iTerm2.
 export const DEFAULT_RULES = [
   {"re": "(?<![\\w:])(?=[0-9a-f:]*(?:::|[a-f]))(?=[0-9a-f:]*[0-9a-f])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:/\\d{1,3})?(?![\\w:])", "flags": "i", "fg": "#5fd7ff", "bg": null},
   {"re": "\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?:/\\d{1,2})?\\b", "flags": "", "fg": "#5fd7ff", "bg": null},
@@ -53,6 +54,6 @@ export const DEFAULT_RULES = [
   {"re": "^\\s*% ?(?:Invalid|Incomplete|Ambiguous|Unknown|Bad|Error|Unrecognized).*", "flags": "", "fg": "#ffffff", "bg": "#af0000"},
   {"re": "\\b(?:syntax error|unknown command|missing argument)\\b.*", "flags": "i", "fg": "#ffffff", "bg": "#af0000"},
   {"re": "^[\\w.@:/-]+(?:\\([\\w./ -]*\\))?[#>]", "flags": "", "fg": "#5fd75f", "bg": null},
-  {"re": "\\((?:config|cfg)[\\w./-]*\\)#", "flags": "", "fg": "#000000", "bg": "#ffaf00"},
-  {"re": "^\\[edit[^\\]]*\\]", "flags": "", "fg": "#000000", "bg": "#ffaf00"},
+  {"re": "\\((?:config|cfg)[\\w./-]*\\)#", "flags": "", "fg": "#ffaf00", "bg": null},
+  {"re": "^\\[edit[^\\]]*\\]", "flags": "", "fg": "#ffaf00", "bg": null},
 ];

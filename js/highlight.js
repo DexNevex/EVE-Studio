@@ -54,6 +54,9 @@ function rules() {
     for (const r of currentRules()) {
       try { compiled.push({ re: new RegExp(r.re, 'g' + (r.flags || '').replace(/g/g, '')), fg: r.fg || undefined, bg: r.bg || undefined }); } catch { /* skip a rule JS can't parse */ }
     }
+    // xterm.js shows the first decoration's color where two overlap; iTerm2
+    // lets the later rule win. Paint in reverse so later rules come first.
+    compiled.reverse();
   }
   return compiled;
 }
