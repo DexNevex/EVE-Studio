@@ -8,6 +8,7 @@ A modern web UI for network labs on **EVE-NG**, **PNET v8** and **PNETLab 4.x**.
 - **Topology lock (L):** stops moving, adding, linking and deleting, while nodes can still be started, stopped and opened. Remembered per lab in this browser
 - **Inspector:** start/stop/wipe, console, save config, edit node, interface list with peers
 - **Console dock:** tabbed consoles under the topology, pop-out windows you can resize, paste that types into the device line by line (Cmd+V, Ctrl+Shift+V, Shift+Insert or the Paste button)
+- **Highlighted console output:** IP/MAC addresses, interfaces, up/down states, syslog severities, errors and prompts get colors, like iTerm2 highlight triggers. Import your own rules from an iTerm2 profile (Settings > Consoles)
 - **Node symbols:** colored network-diagram tiles (Affinity set), or line icons
 - **Resource meters:** server CPU, RAM and disk in the top bar
 
@@ -37,13 +38,22 @@ The installer works out whether it's on EVE-NG, PNET v8 or PNETLab 4.x; pass `--
 
 | | EVE-NG | PNET v8 | PNETLab 4.x |
 |---|---|---|---|
-| Consoles | HTML5 (Guacamole). Sign in with "In the browser (HTML5)" | Built-in xterm.js, plus PNET's VNC/RDP page | HTML5 (Guacamole) |
+| Text consoles (highlighting) | Studio's console bridge (installed by default) | PNET's own telnet bridge | Studio's console bridge (installed by default) |
+| VNC/RDP consoles | Guacamole. Sign in with "In the browser (HTML5)" | PNET's console page | Guacamole |
 | Packet capture | `capture://` link, needs EVE's client integration pack | Wireshark in the browser | Wireshark in the browser |
 | Link conditioning, link up/down | Not available | Yes | Yes |
 | Packet flow (live packets on links) | Not available | Yes | Needs a separate watcher service |
 | Open labs list | The lab open in this browser | All sessions | All sessions; the installer adds a read-only DB account |
 
 EVE-NG support is new and has been tested against a mock of the EVE-NG API, not yet on many real servers. Please open an issue if something doesn't work.
+
+## Console bridge (EVE-NG and PNETLab 4.x)
+
+EVE-NG and PNETLab 4.x show consoles through Guacamole, which sends the screen as pictures, so Studio can't color it. The installer adds a small service, `studio-bridge` (Python standard library, ~300 lines, [deploy/bridge/studio-bridge.py](deploy/bridge/studio-bridge.py)), that gives Studio a text console instead:
+
+- It runs as an unprivileged dynamic user and listens on `127.0.0.1:47380` only. Apache proxies `/studio/ws/` to it.
+- For each console it asks the platform's own API, with the browser's session cookie, whether that user can see the node and whether it's running. Only then does it connect to that node's telnet port on localhost. The browser never chooses a host or port, and cross-site requests are refused.
+- Without the bridge (`--no-bridge`, or if it's stopped) Studio falls back to Guacamole consoles. Users can also pick Guacamole in Settings.
 
 ## How it works
 

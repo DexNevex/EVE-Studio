@@ -110,6 +110,25 @@ async function withInterfaces4(topo) {
   return topo;
 }
 
+// Studio's console bridge (EVE-NG / 4.x): text consoles instead of Guacamole,
+// unless the user picked Guacamole in Settings. Checked once per page load.
+let bridge = null;
+export function consoleMode() { try { return localStorage.getItem('studio-console-mode') || 'text'; } catch { return 'text'; } }
+export function setConsoleMode(m) { try { localStorage.setItem('studio-console-mode', m); } catch { /* storage off */ } }
+function bridgeUp() {
+  if (!bridge) {
+    bridge = fetch('ws/health', { credentials: 'same-origin', cache: 'no-store' })
+      .then((r) => r.ok).catch(() => false);
+  }
+  return bridge;
+}
+export function bridgeSocket(params) {
+  const u = new URL('ws/console?' + new URLSearchParams(params), location.href);
+  u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  u.hash = '';
+  return u.toString();
+}
+
 const get = (path, params) => {
   const q = params ? '?' + new URLSearchParams(params).toString() : '';
   return request('GET', path + q);
@@ -256,6 +275,15 @@ export const api = {
     if (!u.startsWith('/html5/')) throw new ApiError('PNET did not return a console link', 0, r);
     return u;
   }),
+  // Text consoles: v8 has its own telnet bridge; 4.x uses Studio's.
+  textConsoleAvailable: async () => (IS4 ? consoleMode() === 'text' && bridgeUp() : true),
+  bridgeAvailable: () => (IS4 || ISEVE ? bridgeUp() : Promise.resolve(false)),
+  consoleSocket: async (nodeId, cols, rows) => {
+    if (IS4) return bridgeSocket({ node: nodeId, cols, rows });
+    const token = await api.consoleToken(nodeId);
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${location.host}/telnet/?${new URLSearchParams({ token, cols, rows, term: 'xterm-256color' })}`;
+  },
   consoleToken: async (nodeId) => {
     const r = await fetch(`/console/token_mint.php?node=${encodeURIComponent(nodeId)}&type=telnet`,
       { credentials: 'same-origin', cache: 'no-store' });
@@ -266,4 +294,4 @@ export const api = {
   },
 };
 
-if (ISEVE) Object.assign(api, makeEveApi({ request, get, ApiError }));
+if (ISEVE) Object.assign(api, makeEveApi({ request, get, ApiError, bridgeUp, bridgeSocket, consoleMode }));

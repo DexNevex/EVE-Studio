@@ -1,12 +1,13 @@
 // Settings: default landing page, appearance, packet flow reset, about.
-import { api } from './api.js';
+import { api, consoleMode, setConsoleMode } from './api.js';
+import { highlightOn, setHighlightOn, customRules, setCustomRules, rulesFromJson } from './highlight.js';
 import { h, toast } from './ui.js';
 import { setCrumbs, setTopActions, getThemeChoice, setThemeChoice } from './app.js';
 import { icon, iconStyle, setIconStyle } from './icons.js';
-import { CLASSIC_URL, PLATFORM } from './flavor.js';
+import { CLASSIC_URL, PLATFORM, GUAC } from './flavor.js';
 
 const COOKIE = 'studio_default';
-export const STUDIO_VERSION = '2.1';
+export const STUDIO_VERSION = '2.2';
 
 export function studioIsDefault() {
   return document.cookie.split(/;\s*/).includes(`${COOKIE}=1`);
@@ -39,6 +40,38 @@ export async function renderSettings(root) {
       class: iconStyle() === v ? 'on' : '', role: 'radio', 'aria-checked': String(iconStyle() === v),
       onclick: (e) => { setIconStyle(v); e.currentTarget.parentElement.replaceWith(iconSeg()); } }, l)));
 
+  // Console highlighting rules: the defaults, or an imported iTerm2 profile.
+  const fileIn = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const rules = rulesFromJson(await f.text());
+      setCustomRules(rules);
+      toast(`Imported ${rules.length} highlight rule${rules.length > 1 ? 's' : ''}`, 'success');
+      rulesRow.replaceWith(rulesRow = rulesControl());
+    } catch (err) { toast(err.message || 'That file has no highlight rules', 'error'); }
+  } });
+  const rulesControl = () => {
+    const c = customRules();
+    return h('div', { class: 'btn-row' },
+      h('span', { class: 'muted small' }, c ? `${c.length} imported rules` : 'Built-in network rules'),
+      h('button', { class: 'btn ghost sm', onclick: () => fileIn.click() }, icon('download', { size: 14 }), 'Import iTerm2 profile…'),
+      c ? h('button', { class: 'btn ghost sm', onclick: () => { setCustomRules(null); toast('Back to the built-in rules', 'success'); rulesRow.replaceWith(rulesRow = rulesControl()); } }, 'Reset') : null);
+  };
+  let rulesRow = rulesControl();
+  const modeSeg = () => h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Console type' },
+    ...[['text', 'Text (highlighting)'], ['guac', 'Guacamole']].map(([v, l]) => h('button', {
+      class: consoleMode() === v ? 'on' : '', role: 'radio', 'aria-checked': String(consoleMode() === v),
+      onclick: (e) => { setConsoleMode(v); e.currentTarget.parentElement.replaceWith(modeSeg()); toast('Applies to consoles you open from now on', 'info'); } }, l)));
+  const modeRow = h('div', { hidden: true });
+  if (GUAC) {
+    api.bridgeAvailable().then((up) => {
+      modeRow.replaceWith(up
+        ? row('Console type', 'Text consoles are drawn by Studio and can be highlighted. Guacamole is the platform\'s own console. VNC and RDP nodes always use Guacamole.', modeSeg())
+        : row('Console type', 'Text consoles need Studio\'s console bridge on this server (re-run install.sh). Until then consoles open in Guacamole, which can\'t be highlighted.', h('span', { class: 'pill' }, 'Guacamole')));
+    });
+  }
+
   const versionEl = h('dd', {}, '…');
   api.version().then((v) => { versionEl.textContent = (v && v.version) || 'unknown'; });
 
@@ -56,6 +89,12 @@ export async function renderSettings(root) {
       h('h2', {}, icon('sun', { size: 16 }), 'Appearance'),
       row('Theme', 'System follows your Mac\'s light or dark setting.', themeSeg()),
       row('Node icons', 'Symbols are colored network-diagram tiles (Affinity set, public domain). Line icons are Studio\'s own outline style.', iconSeg())),
+    h('section', { class: 'page-card set-card' },
+      h('h2', {}, icon('terminal', { size: 16 }), 'Consoles'),
+      row('Highlight output', 'Colors IP and MAC addresses, interfaces, up/down states, syslog severities, errors and prompts, like iTerm2 highlight triggers.',
+        toggle(highlightOn(), (on) => { setHighlightOn(on); toast(on ? 'Highlighting on' : 'Highlighting off', 'success'); })),
+      row('Highlight rules', 'Import the "Highlight Text" triggers from an iTerm2 profile (Settings > Profiles > Other Actions > Save Profile as JSON).', h('div', {}, rulesRow, fileIn)),
+      modeRow),
     api.linkwatchAvailable && h('section', { class: 'page-card set-card' },
       h('h2', {}, icon('flow', { size: 16 }), 'Packet flow'),
       row('Reset packet flow', 'Restores the default protocols (ICMP, ARP, STP, CDP, OSPF, Other), animation speed and window position.',

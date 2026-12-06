@@ -23,3 +23,6 @@ SOFTWARE.
 Node symbols in img/affinity/ are from the Affinity icon set by ecceman
 (https://github.com/ecceman/affinity), released under the Unlicense; see
 img/affinity/LICENSE.txt.
+
+js/vendor/xterm.js, xterm.css and addon-fit.js are xterm.js (MIT), copyright
+the xterm.js authors; see js/vendor/xterm.LICENSE.txt.

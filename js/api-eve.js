@@ -14,7 +14,7 @@ const vals = (o) => (Array.isArray(o) ? o : Object.values(o || {}));
 function storedLab() { try { return localStorage.getItem(LAB_KEY) || ''; } catch { return ''; } }
 function storeLab(path) { try { if (path) localStorage.setItem(LAB_KEY, path); else localStorage.removeItem(LAB_KEY); } catch { /* private mode */ } }
 
-export function makeEveApi({ request, get, ApiError }) {
+export function makeEveApi({ request, get, ApiError, bridgeUp, bridgeSocket, consoleMode }) {
   const post = (path, body = {}) => request('POST', path, body);
   const put = (path, body = {}) => request('PUT', path, body);
   const del = (path) => request('DELETE', path);
@@ -203,5 +203,9 @@ export function makeEveApi({ request, get, ApiError }) {
       throw new ApiError('EVE-NG gave a native console link. Sign out and sign in again with "In the browser (HTML5)".', 0, n);
     },
     consoleToken: async () => { throw new ApiError('Not used on EVE-NG', 0, null); },
+    // Text consoles through Studio's bridge, which checks the node with
+    // EVE's API using this browser's session.
+    textConsoleAvailable: async () => consoleMode() === 'text' && bridgeUp(),
+    consoleSocket: async (nodeId, cols, rows) => bridgeSocket({ node: nodeId, lab: current(), cols, rows }),
   };
 }

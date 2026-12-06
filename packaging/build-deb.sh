@@ -11,7 +11,7 @@ B="$(mktemp -d)"; trap 'rm -rf "$B"' EXIT
 S="$B/usr/share/pnet-studio"
 mkdir -p "$S/deploy" "$B/DEBIAN"
 cp -r index.html css js img api install.sh "$S/"
-cp -r deploy/apache "$S/deploy/"
+cp -r deploy/apache deploy/bridge "$S/deploy/"
 cat > "$B/DEBIAN/control" <<CTRL
 Package: pnet-studio
 Version: $VER

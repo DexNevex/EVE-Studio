@@ -1,12 +1,15 @@
 // Bottom console dock, one tab per node.
 // PNET v8: xterm.js over PNET's telnet bridge (token_mint.php -> wss /telnet/),
 // using PNET's own vendored xterm.js, loaded the first time a console opens.
-// PNETLab 4.x: PNET's Guacamole client (/html5/) in a frame.
+// PNETLab 4.x / EVE-NG: xterm.js over Studio's console bridge (/studio/ws/)
+// when it's installed, otherwise the platform's Guacamole client in a frame.
+// Text consoles get output highlighting (highlight.js).
 // VNC/RDP nodes on v8 use PNET's own single-node console page in a frame.
 // Any tab can pop out into its own resizable window and come back.
 import { api } from './api.js';
 import { h, errorText, toast } from './ui.js';
 import { GUAC, PLATFORM } from './flavor.js';
+import { Highlighter } from './highlight.js';
 
 const enc = new TextEncoder();
 
@@ -49,9 +52,10 @@ function loadXterm() {
       document.head.append(s);
     });
     const css = document.createElement('link');
-    css.rel = 'stylesheet'; css.href = '/console/vendor/xterm.css';
+    // Studio's own copy (xterm.js, MIT), so EVE-NG and 4.x have it too.
+    css.rel = 'stylesheet'; css.href = 'js/vendor/xterm.css';
     document.head.insertBefore(css, document.querySelector('link[href="css/studio.css"]'));
-    xtermReady = add('/console/vendor/xterm.js').then(() => add('/console/vendor/addon-fit.js'))
+    xtermReady = add('js/vendor/xterm.js').then(() => add('js/vendor/addon-fit.js'))
       .catch((e) => { xtermReady = null; throw e; });
   }
   return xtermReady;
@@ -119,12 +123,15 @@ export class ConsoleDock {
   async open(node) {
     this.toggle(true);
     if (this.tabs.has(node.id)) { this.activate(node.id); return; }
-    if (GUAC) { this._openFrame(node, () => api.consoleUrl(node.id)); return; }
-    if (consoleLane(node) !== 'telnet') { this._openFrame(node, async () => v8PageUrl(node)); return; }
+    if (GUAC && (consoleLane(node) !== 'telnet' || !(await api.textConsoleAvailable()))) {
+      if (!this.tabs.has(node.id)) this._openFrame(node, () => api.consoleUrl(node.id));
+      return;
+    }
+    if (!GUAC && consoleLane(node) !== 'telnet') { this._openFrame(node, async () => v8PageUrl(node)); return; }
     try { await loadXterm(); } catch { /* reported below */ }
     if (this.tabs.has(node.id)) { this.activate(node.id); return; }
     if (typeof window.Terminal !== 'function') {
-      this.body.replaceChildren(h('div', { class: 'dock-empty' }, `The console library did not load from ${PLATFORM} (/console/vendor/xterm.js).`));
+      this.body.replaceChildren(h('div', { class: 'dock-empty' }, 'The console library (js/vendor/xterm.js) did not load.'));
       return;
     }
     this.empty.remove();
@@ -134,7 +141,7 @@ export class ConsoleDock {
     this.body.append(pane);
 
     const term = new window.Terminal({
-      cursorBlink: true, fontSize: 13, scrollback: 5000, convertEol: false,
+      cursorBlink: true, fontSize: 13, scrollback: 5000, convertEol: false, allowProposedApi: true, // decorations (highlighting)
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
       theme: { background: '#0b1220', foreground: '#d7e1f2', cursor: '#5eead4', selectionBackground: '#2b3e63' },
     });
@@ -142,7 +149,8 @@ export class ConsoleDock {
     if (fit) term.loadAddon(fit);
     term.open(pane);
 
-    const tab = { node, pane, btn, term, fit, ws: null, dot: stateDot, closed: false, retry: 0, popUrl: async () => v8PageUrl(node) };
+    const tab = { node, pane, btn, term, fit, ws: null, dot: stateDot, closed: false, retry: 0,
+      hl: new Highlighter(term), popUrl: GUAC ? () => api.consoleUrl(node.id) : async () => v8PageUrl(node) };
     this.tabs.set(node.id, tab);
     term.onData((d) => this._send(tab, d));
     this._bindClipboard(tab);
@@ -363,6 +371,7 @@ export class ConsoleDock {
     if (t.note) { t.note.remove(); t.note = null; }
     t.pane.classList.remove('is-popped');
     if (t.term) {
+      if (t.hl) t.hl.clear();
       t.term.reset();
       this.activate(id);
       this._connect(t);
@@ -446,9 +455,9 @@ export class ConsoleDock {
   async _connect(tab) {
     if (tab.closed) return;
     this._setState(tab, 'connecting');
-    let token;
+    let wsUrl;
     try {
-      token = await api.consoleToken(tab.node.id);
+      wsUrl = await api.consoleSocket(tab.node.id, tab.term.cols, tab.term.rows);
     } catch (e) {
       this._setState(tab, 'error');
       tab.term.write(`\r\n\x1b[31m${errorText(e)}\x1b[0m\r\n`);
@@ -456,13 +465,13 @@ export class ConsoleDock {
       const d = tab.term.onData((x) => { if (x === '\r') { d.dispose(); this._connect(tab); } });
       return;
     }
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const q = new URLSearchParams({ token, cols: tab.term.cols, rows: tab.term.rows, term: 'xterm-256color' });
-    const ws = new WebSocket(`${proto}//${location.host}/telnet/?${q}`);
+    const ws = new WebSocket(wsUrl);
+    let opened = false;
     ws.binaryType = 'arraybuffer';
     const dec = new TextDecoder();
     tab.ws = ws;
     ws.onopen = () => {
+      opened = true;
       tab.retry = 0;
       this._setState(tab, 'connected');
       ws.send(JSON.stringify({ type: 'resize', cols: tab.term.cols, rows: tab.term.rows }));
@@ -470,13 +479,14 @@ export class ConsoleDock {
     };
     ws.onmessage = (e) => {
       const text = typeof e.data === 'string' ? e.data : dec.decode(new Uint8Array(e.data), { stream: true });
-      tab.term.write(text);
+      tab.hl.write(text);
       if (this.active !== tab.node.id) tab.btn.classList.add('unread');
     };
     ws.onclose = () => {
       if (tab.closed) return;
       this._setState(tab, 'disconnected');
-      tab.term.write('\r\n\x1b[90m[Disconnected. Press Enter to reconnect.]\x1b[0m\r\n');
+      tab.term.write(opened ? '\r\n\x1b[90m[Disconnected. Press Enter to reconnect.]\x1b[0m\r\n'
+        : '\r\n\x1b[31mCould not open the console.\x1b[0m \x1b[90mIs the node running? Press Enter to retry.\x1b[0m\r\n');
       const d = tab.term.onData((x) => { if (x === '\r') { d.dispose(); this._connect(tab); } });
     };
   }
@@ -507,6 +517,7 @@ export class ConsoleDock {
     try { t.ws && t.ws.close(); } catch { /* ignore */ }
     clearInterval(t.winTimer);
     if (t.win && !t.win.closed) t.win.close();
+    if (t.hl) t.hl.dispose();
     if (t.term) t.term.dispose();
     if (t.frame) t.frame.src = 'about:blank';
     t.pane.remove();

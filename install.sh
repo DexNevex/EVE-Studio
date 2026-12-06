@@ -10,11 +10,16 @@
 #   --flavor eve|8|4   skip detection
 #   --ref <branch|tag> what to download when not run from a copy (default: main)
 #   --no-db            PNETLab 4.x: skip the read-only database account
+#   --no-bridge        EVE-NG / 4.x: skip the console bridge (text consoles with
+#                      highlighting); Studio then uses Guacamole consoles
 #   --uninstall        remove Studio and its Apache config
 #
 # What it changes:
 #   /opt/pnet-studio/                          the app (static files)
 #   /etc/apache2/conf-available/pnet-studio.conf, enabled with a2enconf
+#   EVE-NG / 4.x: /opt/pnet-studio-bridge and studio-bridge.service (runs as an
+#   unprivileged dynamic user, listens on 127.0.0.1:47380 only); enables
+#   Apache's proxy, proxy_http and proxy_wstunnel modules
 #   PNETLab 4.x only: a read-only MySQL account for the Running labs list,
 #   with its password in /etc/pnet-studio/db.ini (root:www-data, 0640)
 set -euo pipefail
@@ -22,7 +27,7 @@ set -euo pipefail
 REPO="DexNevex/EVE-Studio"
 DEST=/opt/pnet-studio
 CONF=/etc/apache2/conf-available/pnet-studio.conf
-FLAVOR="" REF=main DB=1 UNINSTALL=0 SRC=""
+FLAVOR="" REF=main DB=1 BRIDGE=1 UNINSTALL=0 SRC=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -30,8 +35,9 @@ while [[ $# -gt 0 ]]; do
     --ref) REF="${2:-}"; shift 2 ;;
     --src) SRC="${2:-}"; shift 2 ;;
     --no-db) DB=0; shift ;;
+    --no-bridge) BRIDGE=0; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -46,6 +52,9 @@ if [[ $UNINSTALL -eq 1 ]]; then
   say "Removing PNET Studio"
   a2disconf -q pnet-studio 2>/dev/null || true
   rm -f "$CONF"
+  systemctl disable --now studio-bridge 2>/dev/null || true
+  rm -f /etc/systemd/system/studio-bridge.service; rm -rf /opt/pnet-studio-bridge
+  systemctl daemon-reload 2>/dev/null || true
   rm -rf "$DEST"
   systemctl reload apache2 || true
   echo "Removed. (A PNETLab 4.x database account, if any, is kept: DROP USER 'pnet_studio'@'localhost'; rm -r /etc/pnet-studio)"
@@ -95,6 +104,42 @@ rm -rf "$DEST.new" && mv "$STAGE" "$DEST.new"
 chown -R root:root "$DEST.new" && chmod -R u=rwX,go=rX "$DEST.new"
 rm -rf "$DEST.old"; [[ -d $DEST ]] && mv "$DEST" "$DEST.old"
 mv "$DEST.new" "$DEST" && rm -rf "$DEST.old"
+
+# ---- console bridge (EVE-NG / 4.x) ----
+if [[ $FLAVOR != 8 && $BRIDGE -eq 1 ]]; then
+  if command -v python3 >/dev/null && python3 -c 'import sys; sys.exit(sys.version_info < (3, 6))'; then
+    say "Installing the console bridge"
+    install -d -m 0755 /opt/pnet-studio-bridge
+    install -m 0644 "$SRC/deploy/bridge/studio-bridge.py" /opt/pnet-studio-bridge/studio-bridge.py
+    cat > /etc/systemd/system/studio-bridge.service <<UNIT
+[Unit]
+Description=PNET Studio console bridge (WebSocket to node telnet consoles)
+After=network.target apache2.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/pnet-studio-bridge/studio-bridge.py --flavor $FLAVOR
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=128M
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    systemctl daemon-reload
+    systemctl enable studio-bridge >/dev/null 2>&1
+    systemctl restart studio-bridge
+    a2enmod -q proxy proxy_http proxy_wstunnel >/dev/null
+  else
+    echo "Note: Python 3.6+ not found; skipping the console bridge (Studio uses Guacamole consoles)."
+  fi
+fi
 
 # ---- Apache ----
 case "$FLAVOR" in eve) C=eve.conf ;; 8) C=pnet8.conf ;; 4) C=pnet4.conf ;; esac
