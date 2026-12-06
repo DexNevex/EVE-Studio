@@ -26,7 +26,7 @@ Other ways:
 
 - **Debian package** (from [Releases](https://github.com/DexNevex/EVE-Studio/releases)):
   ```bash
-  sudo apt install ./pnet-studio_2.1_all.deb
+  sudo apt install ./pnet-studio_2.2_all.deb
   ```
 - **From a clone:** `git clone https://github.com/DexNevex/EVE-Studio && sudo ./EVE-Studio/install.sh`
 
