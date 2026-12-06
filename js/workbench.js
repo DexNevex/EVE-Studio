@@ -50,6 +50,7 @@ export class Workbench {
     this._layout();
     await this.reload({ fit: true });
     this._toolbar();
+    this._applyLock(this._lockStored());
     this._applyPanels();
     this.timers.push(setInterval(() => this.pollStatus(), 3000));
     this._keys = (e) => this._onKey(e);
@@ -88,7 +89,7 @@ export class Workbench {
 
     this.canvas = new Canvas(this.canvasWrap, {
       onSelect: (sel, ev) => { this.renderInspector(sel); if (this.flow) this.flow.setSelected(sel, ev); },
-      onMove: debounce((n) => this._saveNodePos(n), 50),
+      onMove: (n) => this._saveNodePos(n),
       onNetMove: (n) => this._safe(() => api.editNetwork({ id: n.id, left: Math.round(n.left), top: Math.round(n.top) })),
       onTextMove: (t) => this._saveText(t),
       onOpen: (n) => this.openConsole(n),
@@ -109,6 +110,9 @@ export class Workbench {
     this.connectBtn = btn('connect', 'Connect', 'Draw a link between two nodes, or a node and a network (C)', () => this.toggleConnect(), 'accent');
     this.netBtn = btn('cloud', 'Network', `Add a network: bridge, or a ${PLATFORM} cloud (pnet0 to pnet9) that reaches the outside`, () => this.addNetwork());
     this.paletteBtn = btn('panelLeft', '', 'Show or hide the devices panel ([)', () => this.togglePanel('palette'));
+    this.lockBtn = btn('lock', '', 'Lock the topology: no moving, adding, linking or deleting (L)', () => this.toggleLock());
+    this.lockBadge = h('button', { class: 'lock-badge', hidden: true, title: 'Click to unlock (L)', onclick: () => this.toggleLock() }, icon('lock', { size: 13 }), 'Topology locked');
+    this.canvasWrap.append(this.lockBadge);
     this.inspectorBtn = btn('panelRight', '', 'Show or hide the details panel (])', () => this.togglePanel('inspector'));
     this.toolbarEl.replaceChildren(...[
       h('div', { class: 'tb-group' }, this.paletteBtn),
@@ -123,7 +127,8 @@ export class Workbench {
         btn('minus', '', 'Zoom out', () => this.canvas.zoomBy(1 / 1.2)),
         btn('fit', '', 'Fit topology to view (F)', () => this.canvas.fit()),
         btn('plus', '', 'Zoom in', () => this.canvas.zoomBy(1.2)),
-        btn('tag', '', 'Show or hide interface labels', (e) => { this.canvas.setLabels(!this.canvas.labels); e.currentTarget.classList.toggle('off', !this.canvas.labels); })),
+        btn('tag', '', 'Show or hide interface labels', (e) => { this.canvas.setLabels(!this.canvas.labels); e.currentTarget.classList.toggle('off', !this.canvas.labels); }),
+        this.lockBtn),
       h('div', { class: 'tb-group tb-end' }, this.inspectorBtn),
     ].filter(Boolean));
     const info = this.model ? this.model.info : {};
@@ -234,6 +239,7 @@ export class Workbench {
   }
 
   async deleteNode(node) {
+    if (!this._editable()) return;
     const ok = await confirmDialog(`Delete ${node.name}?`, 'The node and its links are removed from the lab. This cannot be undone.', 'Delete node');
     if (!ok) return;
     if (await this._safe(() => api.deleteNode(node.id), `${node.name} deleted`) !== undefined) {
@@ -244,6 +250,7 @@ export class Workbench {
   }
 
   async editNode(node) {
+    if (!this._editable()) return;
     const raw = node.raw || {};
     const fields = [{ name: 'name', label: 'Name', value: node.name }];
     if (raw.ram !== undefined) fields.push({ name: 'ram', label: 'RAM (MB)', type: 'number', value: raw.ram, min: 64 });
@@ -317,6 +324,7 @@ export class Workbench {
   // ---------- add device popup ----------
   openAddMenu(anchor, at) {
     if (this._addMenu) { this._closeAddMenu(); return; }
+    if (!this._editable()) return;
     if (!this.templates) { toast('Devices are still loading', 'info'); return; }
     let cat = 'all';
     const search = h('input', { class: 'search', type: 'search', placeholder: 'Search devices…', 'aria-label': 'Search devices' });
@@ -369,6 +377,7 @@ export class Workbench {
   }
 
   async addNodeFromTemplate(key, x, y) {
+    if (!this._editable()) return;
     let tpl;
     try { tpl = await api.template(key); } catch (e) { toast(errorText(e), 'error'); return; }
     const opts = (tpl && tpl.options) || {};
@@ -399,6 +408,7 @@ export class Workbench {
 
   // ---------- networks ----------
   async addNetwork() {
+    if (!this._editable()) return;
     let types;
     try { types = await api.networkTypes(); } catch (e) { toast(errorText(e), 'error'); return; }
     const label = (t) => {
@@ -432,6 +442,7 @@ export class Workbench {
   // ---------- links ----------
   toggleConnect() {
     if (this.canvas.connect) { this.canvas.cancelConnect(); this._hint(null); this.connectBtn.classList.remove('on'); return; }
+    if (!this._editable()) return;
     this.canvas.startConnect();
     this.connectBtn.classList.add('on');
     this._hint('Click a node and choose an interface, then click another node or a network. Press Esc to cancel.');
@@ -470,6 +481,7 @@ export class Workbench {
   }
 
   async deleteLink(link) {
+    if (!this._editable()) return;
     const desc = link.b ? `${link.a.node.name} ${link.a.iface.name} ↔ ${link.b.node.name} ${link.b.iface.name}` : `${link.a.node.name} ${link.a.iface.name}`;
     const ok = await confirmDialog('Delete link?', desc, 'Delete link');
     if (!ok) return;
@@ -542,6 +554,7 @@ export class Workbench {
 
   // ---------- text annotations ----------
   async addText() {
+    if (!this._editable()) return;
     const v = await formDialog({ title: 'Add text', fields: [{ name: 'text', label: 'Text', value: '' }], submit: 'Add' });
     if (!v || !v.text.trim()) return;
     const r = this.canvas.svg.getBoundingClientRect();
@@ -551,6 +564,7 @@ export class Workbench {
   }
 
   async editText(t) {
+    if (!this._editable()) return;
     const v = await formDialog({ title: 'Edit text', fields: [{ name: 'text', label: 'Text', value: t.text }] });
     if (!v) return;
     t.text = v.text.trim();
@@ -563,12 +577,114 @@ export class Workbench {
   }
 
   async deleteText(t) {
+    if (!this._editable()) return;
     if (await this._safe(() => api.deleteText(t.id), 'Text deleted') !== undefined) { this.canvas.select(null); this.reload(); }
   }
 
   // ---------- inspector ----------
+  // ---------- lock ----------
+  _lockKey() {
+    const i = (this.model && this.model.info) || {};
+    return 'studio-lock:' + (i.id || i.path || i.filename || i.name || this.app.user.lab);
+  }
+  _lockStored() {
+    try { const v = localStorage.getItem(this._lockKey()); if (v !== null) return v === '1'; } catch { /* storage off */ }
+    return String((this.model && this.model.info && this.model.info.lock) || '0') === '1';
+  }
+  _applyLock(on) {
+    this.locked = !!on;
+    this.canvas.setLocked(this.locked);
+    if (this.canvas.connect && this.locked) this.toggleConnect();
+    this.lockBtn.classList.toggle('locked', this.locked);
+    this.lockBtn.classList.toggle('on', this.locked);
+    this.lockBtn.replaceChildren(icon(this.locked ? 'lock' : 'unlock', { size: 16 }));
+    this.lockBtn.title = this.locked ? 'Unlock the topology (L)' : 'Lock the topology: no moving, adding, linking or deleting (L)';
+    this.lockBtn.setAttribute('aria-pressed', String(this.locked));
+    this.lockBadge.hidden = !this.locked;
+    for (const b of [this.addBtn, this.netBtn, this.connectBtn]) b.disabled = this.locked;
+    if (this.paletteEl) this.paletteEl.classList.toggle('locked', this.locked);
+    if (this.model) this.renderInspector(this.canvas.selected);
+  }
+  toggleLock() {
+    this._applyLock(!this.locked);
+    try { localStorage.setItem(this._lockKey(), this.locked ? '1' : '0'); } catch { /* storage off */ }
+    toast(this.locked ? 'Topology locked. Nodes can still be started, stopped and opened.' : 'Topology unlocked', 'info');
+  }
+  _editable() {
+    if (!this.locked) return true;
+    toast('The topology is locked. Unlock it (L) to change it.', 'info');
+    return false;
+  }
+
+  // ---------- multi-selection ----------
+  _selectedNodes() { return this.canvas.selection().filter((x) => x.kind === 'node').map((x) => x.obj); }
+
+  async startNodes(nodes) {
+    const todo = nodes.filter((n) => statusOf(n.status).key === 'stopped');
+    if (!todo.length) { toast('The selected nodes are already running', 'info'); return; }
+    toast(`Starting ${todo.length} node${todo.length > 1 ? 's' : ''}`, 'info');
+    for (const n of todo) { try { await api.startNode(n.id); } catch (e) { toast(`${n.name}: ${errorText(e)}`, 'error'); } }
+    this.reload();
+  }
+  async stopNodes(nodes) {
+    const todo = nodes.filter((n) => statusOf(n.status).key !== 'stopped');
+    if (!todo.length) { toast('The selected nodes are already stopped', 'info'); return; }
+    for (const n of todo) { try { await api.stopNode(n.id); } catch (e) { toast(`${n.name}: ${errorText(e)}`, 'error'); } }
+    toast(`Stopping ${todo.length} node${todo.length > 1 ? 's' : ''}`, 'success');
+    setTimeout(() => this.pollStatus(), 1500);
+  }
+  async deleteSelection() {
+    if (!this._editable()) return;
+    const sel = this.canvas.selection();
+    const running = sel.filter((x) => x.kind === 'node' && statusOf(x.obj.status).key !== 'stopped');
+    const del = sel.filter((x) => !running.includes(x));
+    if (!del.length) { toast('Stop the selected nodes before deleting them', 'info'); return; }
+    const names = del.map((x) => x.obj.name || (x.kind === 'text' ? 'text' : '')).filter(Boolean);
+    const ok = await confirmDialog(`Delete ${del.length} item${del.length > 1 ? 's' : ''}?`,
+      `${names.slice(0, 8).join(', ')}${names.length > 8 ? '…' : ''} will be removed with their links. This cannot be undone.${running.length ? ` ${running.length} running node${running.length > 1 ? 's are' : ' is'} skipped.` : ''}`, 'Delete');
+    if (!ok) return;
+    let failed = 0;
+    for (const x of del) {
+      try {
+        if (x.kind === 'node') { await api.deleteNode(x.obj.id); this.dock.close(x.obj.id); }
+        else if (x.kind === 'net') await api.deleteNetwork(x.obj.id);
+        else if (x.kind === 'text') await api.deleteText(x.obj.id);
+      } catch (e) { failed++; toast(`${x.obj.name || 'Text'}: ${errorText(e)}`, 'error'); }
+    }
+    if (del.length - failed) toast(`${del.length - failed} item${del.length - failed > 1 ? 's' : ''} deleted`, 'success');
+    this.canvas.select(null);
+    this.reload();
+  }
+  _multiInspector() {
+    const sel = this.canvas.selection();
+    const nodes = sel.filter((x) => x.kind === 'node').map((x) => x.obj);
+    const count = (k) => sel.filter((x) => x.kind === k).length;
+    const running = nodes.filter((n) => statusOf(n.status).key !== 'stopped').length;
+    const pill = (n, label) => (n ? h('span', { class: 'pill' }, `${n} ${label}${n > 1 ? 's' : ''}`) : null);
+    return [
+      h('div', { class: 'panel-head' }, h('div', {}, h('h2', {}, `${sel.length} selected`))),
+      h('div', { class: 'insp-body' },
+        h('div', { class: 'multi-kinds' }, pill(nodes.length, 'node'), pill(count('net'), 'network'), pill(count('text'), 'text'),
+          nodes.length ? h('span', { class: `pill ${running ? 'running' : 'stopped'}` }, `${running} running`) : null),
+        nodes.length ? h('div', { class: 'btn-row' },
+          h('button', { class: 'btn primary sm', onclick: () => this.startNodes(nodes) }, icon('play', { size: 14 }), 'Start'),
+          h('button', { class: 'btn ghost sm', onclick: () => this.stopNodes(nodes) }, icon('stop', { size: 14 }), 'Stop'),
+          h('button', { class: 'btn ghost sm', onclick: () => nodes.filter((n) => statusOf(n.status).key !== 'stopped').forEach((n) => this.openConsole(n)) }, icon('terminal', { size: 14 }), 'Consoles')) : null,
+        h('div', { class: 'btn-row' },
+          h('button', { class: 'btn ghost sm', onclick: () => this.canvas.select(null) }, 'Clear selection'),
+          h('button', { class: 'btn danger sm', disabled: this.locked || undefined, onclick: () => this.deleteSelection() }, icon('trash', { size: 14 }), 'Delete')),
+        h('h3', {}, 'Items'),
+        h('ul', { class: 'iface-list' }, ...sel.map((x) => h('li', {}, h('b', {}, x.obj.name || x.obj.text || 'Text'),
+          h('span', { class: 'muted' }, x.kind === 'node' ? statusOf(x.obj.status).label : x.kind === 'net' ? 'network' : 'text')))),
+        h('p', { class: 'muted small' }, this.locked
+          ? 'The topology is locked, so the group can\'t be moved.'
+          : 'Drag any of them to move the whole group. Shift-click adds or removes one; Shift-drag on the background draws a selection box; Cmd/Ctrl+A selects everything.')),
+    ];
+  }
+
   renderInspector(sel) {
     const el = this.inspectorEl;
+    if (this.canvas.multi.size > 1) { el.replaceChildren(...this._multiInspector()); return; }
     const obj = this._find(sel);
     if (!obj) { el.replaceChildren(...this._labSummary()); return; }
     if (sel.kind === 'node') el.replaceChildren(...this._nodeInspector(obj));
@@ -694,6 +810,7 @@ export class Workbench {
         h('ul', { class: 'iface-list' }, ...ends.map((l) => h('li', {}, h('b', {}, l.a.node.name), h('span', { class: 'muted' }, l.a.iface.name)))),
         h('div', { class: 'btn-row' },
           h('button', { class: 'btn danger sm', onclick: async () => {
+            if (!this._editable()) return;
             if (!(await confirmDialog('Delete network?', `${net.name} and all its links are removed.`, 'Delete'))) return;
             if (await this._safe(() => api.deleteNetwork(net.id), 'Network deleted') !== undefined) { this.canvas.select(null); this.reload(); }
           } }, 'Delete network'))),
@@ -742,6 +859,19 @@ export class Workbench {
       ]);
       return;
     }
+    const tKey = target.kind === 'node' ? `node:${target.node.id}` : target.kind === 'net' ? `net:${target.net.id}` : target.kind === 'text' ? `text:${target.text.id}` : '';
+    if (this.canvas.multi.size > 1 && this.canvas.multi.has(tKey)) {
+      const nodes = this._selectedNodes();
+      this._menu(e.clientX, e.clientY, [
+        { header: `${this.canvas.multi.size} selected` },
+        nodes.length ? { label: '▶ Start selected', fn: () => this.startNodes(nodes) } : null,
+        nodes.length ? { label: '■ Stop selected', fn: () => this.stopNodes(nodes) } : null,
+        nodes.length ? { label: 'Open consoles', fn: () => nodes.filter((n) => statusOf(n.status).key !== 'stopped').forEach((n) => this.openConsole(n)) } : null,
+        { sep: true },
+        { label: 'Delete selected', danger: true, fn: () => this.deleteSelection() },
+      ]);
+      return;
+    }
     if (target.kind === 'node') {
       const n = target.node, stopped = statusOf(n.status).key === 'stopped';
       this._menu(e.clientX, e.clientY, [
@@ -751,7 +881,7 @@ export class Workbench {
         { label: 'Pop out console', disabled: stopped, fn: () => this.popOutConsole(n) },
         { label: 'Save config', disabled: stopped, fn: () => this.nodeAction(n, 'export') },
         { sep: true },
-        { label: 'Connect from here…', fn: () => { this.toggleConnect(); this.canvas._connectClick(n, e); } },
+        { label: 'Connect from here…', fn: () => { this.toggleConnect(); if (this.canvas.connect) this.canvas._connectClick(n, e); } },
         { label: 'Edit…', fn: () => this.editNode(n) },
         { label: 'Wipe', disabled: !stopped, fn: () => this.nodeAction(n, 'wipe') },
         { label: 'Delete', danger: true, disabled: !stopped, fn: () => this.deleteNode(n) },
@@ -808,7 +938,13 @@ export class Workbench {
 
   _onKey(e) {
     if (e.target.closest && e.target.closest('input,select,textarea,.xterm,.modal')) return;
-    if (e.key === 'Escape') { if (this.canvas.connect) this.toggleConnect(); this._closeMenu(); }
+    if (e.key === 'Escape') {
+      if (this.canvas.connect) this.toggleConnect();
+      else if (!this._menuEl && (this.canvas.multi.size || this.canvas.selected)) this.canvas.select(null);
+      this._closeMenu();
+    }
+    else if ((e.key === 'a' || e.key === 'A') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.canvas.selectAll(); }
+    else if ((e.key === 'l' || e.key === 'L') && !e.metaKey && !e.ctrlKey) this.toggleLock();
     else if (e.key === 'c' || e.key === 'C') this.toggleConnect();
     else if ((e.key === 'a' || e.key === 'A') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this.openAddMenu(this.addBtn); }
     else if (e.key === 'f' || e.key === 'F') this.canvas.fit();
@@ -816,6 +952,7 @@ export class Workbench {
     else if (e.key === '[' && !e.metaKey && !e.ctrlKey) this.togglePanel('palette');
     else if (e.key === ']' && !e.metaKey && !e.ctrlKey) this.togglePanel('inspector');
     else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (this.canvas.multi.size > 1) { this.deleteSelection(); return; }
       const sel = this.canvas.selected, obj = this._find(sel);
       if (!obj) return;
       if (sel.kind === 'link') this.deleteLink(obj);

@@ -6,7 +6,7 @@ import { icon, iconStyle, setIconStyle } from './icons.js';
 import { CLASSIC_URL, PLATFORM } from './flavor.js';
 
 const COOKIE = 'studio_default';
-export const STUDIO_VERSION = '2.0';
+export const STUDIO_VERSION = '2.1';
 
 export function studioIsDefault() {
   return document.cookie.split(/;\s*/).includes(`${COOKIE}=1`);

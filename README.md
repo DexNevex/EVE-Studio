@@ -4,6 +4,8 @@ A modern web UI for network labs on **EVE-NG**, **PNET v8** and **PNETLab 4.x**.
 
 - **Lab browser:** folders and labs with a live topology preview, search, sort, bulk move/export/delete, drag-and-drop import
 - **Workbench:** drag devices onto the canvas, snap-to-grid, pan/zoom, connect mode, right-click menus, text notes, live node status
+- **Multi-select:** Shift/Cmd-click, Shift-drag a box, or Cmd/Ctrl+A; drag the group to rearrange it, start/stop/delete it from the panel or right-click menu
+- **Topology lock (L):** stops moving, adding, linking and deleting, while nodes can still be started, stopped and opened. Remembered per lab in this browser
 - **Inspector:** start/stop/wipe, console, save config, edit node, interface list with peers
 - **Console dock:** tabbed consoles under the topology, pop-out windows you can resize, paste that types into the device line by line (Cmd+V, Ctrl+Shift+V, Shift+Insert or the Paste button)
 - **Node symbols:** colored network-diagram tiles (Affinity set), or line icons
@@ -23,7 +25,7 @@ Other ways:
 
 - **Debian package** (from [Releases](https://github.com/DexNevex/EVE-Studio/releases)):
   ```bash
-  sudo apt install ./pnet-studio_2.0_all.deb
+  sudo apt install ./pnet-studio_2.1_all.deb
   ```
 - **From a clone:** `git clone https://github.com/DexNevex/EVE-Studio && sudo ./EVE-Studio/install.sh`
 

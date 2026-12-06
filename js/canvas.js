@@ -9,7 +9,9 @@ export class Canvas {
   constructor(container, handlers) {
     this.h = handlers; // { onSelect, onMove, onNetMove, onTextMove, onOpen, onContext, onConnectPick, onDropTemplate, onBackground }
     this.model = null;
-    this.selected = null; // {kind:'node'|'link'|'net'|'text', id}
+    this.selected = null; // {kind:'node'|'link'|'net'|'text', id}: the last one clicked
+    this.multi = new Map(); // 'kind:id' -> {kind,id}: every selected node, network and text
+    this.locked = false; // no dragging while the topology is locked
     this.view = { x: 0, y: 0, k: 1 };
     this.connect = null; // { stage:'from'|'to', from:{node,iface} }
     this.labels = true;
@@ -28,7 +30,8 @@ export class Canvas {
     this.nodeLayer = s('g', { class: 'nodes' });
     this.textLayer = s('g', { class: 'texts' });
     this.ghost = s('line', { class: 'ghost-link', x1: 0, y1: 0, x2: 0, y2: 0, visibility: 'hidden' });
-    this.world.append(this.bg, this.textLayer, this.linkLayer, this.netLayer, this.nodeLayer, this.ghost);
+    this.band = s('rect', { class: 'select-band', visibility: 'hidden' });
+    this.world.append(this.bg, this.textLayer, this.linkLayer, this.netLayer, this.nodeLayer, this.ghost, this.band);
     this.svg.append(defs, this.world);
     container.append(this.svg);
 
@@ -72,6 +75,7 @@ export class Canvas {
 
   _bindPanZoom() {
     let pan = null;
+    let band = null; // Shift-drag on the background: box selection
     this.svg.addEventListener('wheel', (e) => {
       e.preventDefault();
       const r = this.svg.getBoundingClientRect();
@@ -83,18 +87,32 @@ export class Canvas {
     }, { passive: false });
     this.svg.addEventListener('pointerdown', (e) => {
       if (e.target !== this.bg || e.button !== 0) return;
+      if (e.shiftKey && !this.connect) {
+        const p = this.toWorld(e.clientX, e.clientY);
+        band = { x: p.x, y: p.y, base: e.metaKey || e.ctrlKey || e.shiftKey ? new Map(this.multi) : new Map() };
+        this.svg.setPointerCapture(e.pointerId);
+        return;
+      }
       pan = { x: e.clientX, y: e.clientY, vx: this.view.x, vy: this.view.y, moved: false };
       this.svg.setPointerCapture(e.pointerId);
       this.svg.classList.add('panning');
     });
     this.svg.addEventListener('pointermove', (e) => {
       if (this.connect && this.connect.stage === 'to') this._moveGhost(e);
+      if (band) { this._moveBand(band, this.toWorld(e.clientX, e.clientY)); return; }
       if (!pan) return;
       const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
       this.view.x = pan.vx + dx; this.view.y = pan.vy + dy; this._applyView();
     });
     this.svg.addEventListener('pointerup', (e) => {
+      if (band) {
+        const b = band; band = null;
+        this.band.setAttribute('visibility', 'hidden');
+        if (!b.moved) { this.select(null); return; }
+        this._commitMulti(b.hits);
+        return;
+      }
       if (!pan) return;
       this.svg.classList.remove('panning');
       if (!pan.moved) { this.select(null); this.h.onBackground && this.h.onBackground(this.toWorld(e.clientX, e.clientY)); }
@@ -122,8 +140,15 @@ export class Canvas {
   setModel(model, { keepView = true } = {}) {
     const first = !this.model;
     this.model = model;
+    for (const [k, m] of this.multi) if (!this._modelHas(m)) this.multi.delete(k);
     this.render();
     if (first || !keepView) requestAnimationFrame(() => this.fit());
+  }
+
+  _modelHas(m) {
+    const md = this.model;
+    return m.kind === 'node' ? md.nodes.has(Number(m.id)) : m.kind === 'net' ? md.networks.has(Number(m.id))
+      : (md.texts || []).some((t) => t.id === Number(m.id));
   }
 
   center(obj) { return { x: obj.left + NODE / 2, y: obj.top + NODE / 2 }; }
@@ -194,7 +219,7 @@ export class Canvas {
       s('text', { class: 'node-name', x: NODE / 2, y: NODE + 16, 'text-anchor': 'middle' }, node.name));
     this._draggable(g, node, 'node');
     g.addEventListener('dblclick', (e) => { e.stopPropagation(); this.h.onOpen && this.h.onOpen(node); });
-    g.addEventListener('contextmenu', (e) => { e.preventDefault(); this.select({ kind: 'node', id: node.id }); this.h.onContext && this.h.onContext({ kind: 'node', node }, e); });
+    g.addEventListener('contextmenu', (e) => { e.preventDefault(); this._ctxSelect('node', node.id); this.h.onContext && this.h.onContext({ kind: 'node', node }, e); });
     return g;
   }
 
@@ -209,7 +234,7 @@ export class Canvas {
       s('text', { class: 'node-name', x: NODE / 2, y: NODE + 16, 'text-anchor': 'middle' }, net.name));
     g.append(s('title', {}, `${net.name} (${net.type})`));
     this._draggable(g, net, 'net');
-    g.addEventListener('contextmenu', (e) => { e.preventDefault(); this.select({ kind: 'net', id: net.id }); this.h.onContext && this.h.onContext({ kind: 'net', net }, e); });
+    g.addEventListener('contextmenu', (e) => { e.preventDefault(); this._ctxSelect('net', net.id); this.h.onContext && this.h.onContext({ kind: 'net', net }, e); });
     return g;
   }
 
@@ -220,7 +245,7 @@ export class Canvas {
     g.append(s('rect', { x: 0, y: 0, width: w, height: lines.length * 18 + 12, rx: 6 }));
     lines.forEach((l, i) => g.append(s('text', { x: 10, y: 21 + i * 18 }, l)));
     this._draggable(g, t, 'text');
-    g.addEventListener('contextmenu', (e) => { e.preventDefault(); this.select({ kind: 'text', id: t.id }); this.h.onContext && this.h.onContext({ kind: 'text', text: t }, e); });
+    g.addEventListener('contextmenu', (e) => { e.preventDefault(); this._ctxSelect('text', t.id); this.h.onContext && this.h.onContext({ kind: 'text', text: t }, e); });
     return g;
   }
 
@@ -231,30 +256,107 @@ export class Canvas {
       e.stopPropagation();
       if (this.connect && kind === 'node') { this._connectClick(obj, e); return; }
       if (this.connect && kind === 'net') { this._connectNet(obj); return; }
-      this.select({ kind, id: obj.id }, e);
+      const key = `${kind}:${obj.id}`;
+      const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+      // Pressing on a member of a group keeps the group, so it can be dragged
+      // together; a click without moving narrows it to this one on release.
+      const inGroup = this.multi.size > 1 && this.multi.has(key);
+      if (additive || !inGroup) this.select({ kind, id: obj.id }, e);
+      if (additive && !this.multi.has(key)) return; // just toggled out
+      if (this.locked) return;
       const p = this.toWorld(e.clientX, e.clientY);
-      drag = { dx: p.x - obj.left, dy: p.y - obj.top, moved: false, sx: obj.left, sy: obj.top };
+      const group = [...this.multi.values()].map((m) => this._objOf(m)).filter(Boolean);
+      if (!group.some((x) => x.obj === obj)) group.push({ kind, obj, el: g });
+      drag = { px: p.x, py: p.y, sx: obj.left, sy: obj.top, moved: false, inGroup: inGroup && !additive,
+        group: group.map((x) => ({ ...x, sx: x.obj.left, sy: x.obj.top })) };
       g.setPointerCapture(e.pointerId);
     });
     g.addEventListener('pointermove', (e) => {
       if (!drag) return;
       const p = this.toWorld(e.clientX, e.clientY);
-      let nx = p.x - drag.dx, ny = p.y - drag.dy;
+      // Snap the dragged item; the rest of the group keeps its offsets.
+      let nx = drag.sx + p.x - drag.px, ny = drag.sy + p.y - drag.py;
       if (!e.altKey) { nx = Math.round(nx / 10) * 10; ny = Math.round(ny / 10) * 10; }
-      if (nx !== obj.left || ny !== obj.top) drag.moved = true;
-      obj.left = nx; obj.top = ny;
-      g.setAttribute('transform', `translate(${nx},${ny})`);
+      const dx = nx - drag.sx, dy = ny - drag.sy;
+      if (!drag.moved && !dx && !dy) return;
+      drag.moved = true;
+      for (const m of drag.group) {
+        m.obj.left = m.sx + dx; m.obj.top = m.sy + dy;
+        m.el.setAttribute('transform', `translate(${m.obj.left},${m.obj.top})`);
+      }
       this._updateLinksFor();
     });
-    g.addEventListener('pointerup', () => {
+    g.addEventListener('pointerup', (e) => {
       if (!drag) return;
-      const moved = drag.moved;
+      const d = drag;
       drag = null;
-      if (!moved) return;
-      if (kind === 'node') this.h.onMove && this.h.onMove(obj);
-      else if (kind === 'net') this.h.onNetMove && this.h.onNetMove(obj);
-      else if (kind === 'text') this.h.onTextMove && this.h.onTextMove(obj);
+      if (!d.moved) {
+        if (d.inGroup) this.select({ kind, id: obj.id }, e);
+        return;
+      }
+      for (const m of d.group) {
+        if (m.kind === 'node') this.h.onMove && this.h.onMove(m.obj);
+        else if (m.kind === 'net') this.h.onNetMove && this.h.onNetMove(m.obj);
+        else if (m.kind === 'text') this.h.onTextMove && this.h.onTextMove(m.obj);
+      }
     });
+  }
+
+  _objOf(m) {
+    const md = this.model;
+    if (!md) return null;
+    const obj = m.kind === 'node' ? md.nodes.get(Number(m.id)) : m.kind === 'net' ? md.networks.get(Number(m.id))
+      : m.kind === 'text' ? (md.texts || []).find((t) => t.id === Number(m.id)) : null;
+    const layer = { node: this.nodeLayer, net: this.netLayer, text: this.textLayer }[m.kind];
+    const el = layer && layer.querySelector(`[data-id="${CSS.escape(String(m.id))}"]`);
+    return obj && el ? { kind: m.kind, obj, el } : null;
+  }
+
+  _moveBand(b, p) {
+    const x = Math.min(b.x, p.x), y = Math.min(b.y, p.y), w = Math.abs(p.x - b.x), h = Math.abs(p.y - b.y);
+    if (w + h > 4) b.moved = true;
+    Object.entries({ x, y, width: w, height: h }).forEach(([k, v]) => this.band.setAttribute(k, v));
+    this.band.setAttribute('visibility', 'visible');
+    const hits = new Map(b.base);
+    const inBox = (o, ow, oh) => o.left < x + w && o.left + ow > x && o.top < y + h && o.top + oh > y;
+    for (const n of this.model.nodes.values()) if (inBox(n, NODE, NODE)) hits.set(`node:${n.id}`, { kind: 'node', id: n.id });
+    for (const n of this.model.networks.values()) if (n.visible && inBox(n, NODE, NODE)) hits.set(`net:${n.id}`, { kind: 'net', id: n.id });
+    for (const t of this.model.texts || []) if (inBox(t, 60, 24)) hits.set(`text:${t.id}`, { kind: 'text', id: t.id });
+    b.hits = hits;
+    this.multi = hits;
+    this._markSelected();
+  }
+
+  _commitMulti(map) {
+    this.multi = map || new Map();
+    const last = [...this.multi.values()].pop() || null;
+    this.selected = last;
+    this._markSelected();
+    this.h.onSelect && this.h.onSelect(this.selected, null);
+  }
+
+  selectAll() {
+    const m = new Map();
+    for (const n of this.model.nodes.values()) m.set(`node:${n.id}`, { kind: 'node', id: n.id });
+    for (const n of this.model.networks.values()) if (n.visible) m.set(`net:${n.id}`, { kind: 'net', id: n.id });
+    for (const t of this.model.texts || []) m.set(`text:${t.id}`, { kind: 'text', id: t.id });
+    this._commitMulti(m);
+  }
+
+  // Selected nodes, networks and texts as model objects: [{kind, obj}].
+  selection() {
+    return [...this.multi.values()].map((m) => this._objOf(m)).filter(Boolean).map(({ kind, obj }) => ({ kind, obj }));
+  }
+
+  // Right-click keeps a group selected when it lands on one of its members.
+  _ctxSelect(kind, id) {
+    if (this.multi.size > 1 && this.multi.has(`${kind}:${id}`)) return;
+    this.select({ kind, id });
+  }
+
+  setLocked(on) {
+    this.locked = !!on;
+    this.svg.classList.toggle('locked', this.locked);
   }
 
   _updateLinksFor() {
@@ -265,12 +367,26 @@ export class Canvas {
 
   // ---------- selection ----------
   select(sel, ev) {
+    const groupable = sel && sel.kind !== 'link';
+    const key = groupable ? `${sel.kind}:${sel.id}` : null;
+    if (groupable && ev && (ev.shiftKey || ev.metaKey || ev.ctrlKey)) {
+      // Shift/Cmd-click adds to the selection, or takes it back out.
+      const cur = this.selected;
+      if (!this.multi.size && cur && cur.kind !== 'link') this.multi.set(`${cur.kind}:${cur.id}`, cur);
+      if (this.multi.has(key)) { this.multi.delete(key); sel = [...this.multi.values()].pop() || null; } else this.multi.set(key, sel);
+    } else {
+      this.multi = groupable ? new Map([[key, sel]]) : new Map();
+    }
     this.selected = sel;
     this._markSelected();
     this.h.onSelect && this.h.onSelect(sel, ev);
   }
   _markSelected() {
     for (const el of this.svg.querySelectorAll('.selected')) el.classList.remove('selected');
+    for (const m of this.multi.values()) {
+      const o = this._objOf(m);
+      if (o) o.el.classList.add('selected');
+    }
     if (!this.selected) return;
     const layer = { node: this.nodeLayer, link: this.linkLayer, net: this.netLayer, text: this.textLayer }[this.selected.kind];
     const el = layer && layer.querySelector(`[data-id="${CSS.escape(String(this.selected.id))}"]`);
